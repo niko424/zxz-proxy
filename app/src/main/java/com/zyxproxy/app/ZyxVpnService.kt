@@ -1,81 +1,77 @@
 package com.zyxproxy.app
 
 import android.app.*
+import android.content.Context
 import android.content.Intent
-import android.net.VpnService
+import android.net.ConnectivityManager
+import android.net.ProxyInfo
 import android.os.Build
-import android.os.ParcelFileDescriptor
+import android.util.Log
 import androidx.core.app.NotificationCompat
-import java.util.concurrent.atomic.AtomicBoolean
 
-class ZyxVpnService : VpnService() {
+/**
+ * System-wide HTTP proxy (bukan tun/VPN). Set ConnectivityManager proxy
+ * supaya Chrome + WebView lewat gw.dataimpulse.com:823.
+ * App lain yang gak ngikutin system proxy → tetap konek langsung.
+ */
+class ZyxVpnService : Service() {
 
     companion object {
         const val ACTION_START = "com.zyxproxy.START"
         const val ACTION_STOP  = "com.zyxproxy.STOP"
         private const val CHANNEL_ID = "zyx_vpn"
         private const val NOTIF_ID = 0x2A
+        private const val TAG = "ZyxProxy"
     }
-
-    private var tun: ParcelFileDescriptor? = null
-    private var tunnel: ProxyTunnel? = null
-    private var worker: Thread? = null
-    private val alive = AtomicBoolean(false)
-
-    data class Cfg(val user: String, val pass: String, val host: String, val port: Int, val proto: String)
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> { stopVpn(); return START_NOT_STICKY }
+            ACTION_STOP -> { stopProxy(); return START_NOT_STICKY }
             ACTION_START -> {
-                val cfg = Cfg(
-                    user  = intent.getStringExtra("user") ?: "",
-                    pass  = intent.getStringExtra("pass") ?: "",
-                    host  = intent.getStringExtra("host") ?: "",
-                    port  = intent.getIntExtra("port", 823),
-                    proto = intent.getStringExtra("proto") ?: "http"
-                )
-                startForegroundNotif("Menyambungkan…", "${cfg.host}:${cfg.port}")
-                Thread { bringUp(cfg) }.start()
+                val user  = intent.getStringExtra("user") ?: ""
+                val pass  = intent.getStringExtra("pass") ?: ""
+                val host  = intent.getStringExtra("host") ?: ""
+                val port  = intent.getIntExtra("port", 823)
+                startForegroundNotif("Menyambungkan…", "$host:$port")
+                setProxy(user, pass, host, port)
             }
         }
         return START_STICKY
     }
 
-    private fun bringUp(cfg: Cfg) {
+    private fun setProxy(user: String, pass: String, host: String, port: Int) {
         try {
-            stopWorker()
-            if (tun == null) {
-                val b = Builder()
-                    .setSession("ZYX PROXY APPS")
-                    .setMtu(1400)
-                    .addAddress("10.8.0.1", 32)
-                    .addRoute("0.0.0.0", 0)
-                    .addDnsServer("1.1.1.1")
-                    .addDnsServer("8.8.8.8")
-                    .setBlocking(true)
-                tun = b.establish() ?: throw IllegalStateException("establish() null")
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val info: ProxyInfo = if (Build.VERSION.SDK_INT >= 29) {
+                // API 29+: pake pac / url — set manual via ProxyInfo.buildDirectProxy? 
+                // ProxyInfo(host, port, null, ...) buat manual:
+                // API 29 constructor: ProxyInfo(ProxyInfo.Builder)
+                ProxyInfo.Builder()
+                    .setHost(host)
+                    .setPort(port)
+                    .setExclusionList(arrayOf("localhost", "127.0.0.1"))
+                    .build()
+            } else {
+                @Suppress("DEPRECATION")
+                ProxyInfo.buildDirectProxy(host, port, listOf("localhost", "127.0.0.1"))
             }
-            alive.set(true)
-            val t = ProxyTunnel(tun!!.fd, cfg.host, cfg.port, cfg.user, cfg.pass, cfg.proto)
-            tunnel = t
-            startForegroundNotif("Tersambung", "${cfg.host}:${cfg.port}")
-            worker = Thread {
-                try { t.start() } catch (e: Throwable) {
-                    android.util.Log.e("ZyxVpn", "tunnel err: ${e.message}")
-                }
-                alive.set(false)
-            }.also { it.start() }
+            cm.setGlobalProxy(info)
+            Log.i(TAG, "global proxy set: $host:$port user=${user.take(8)}…")
+            startForegroundNotif("Tersambung", "$host:$port")
         } catch (t: Throwable) {
-            startForegroundNotif("Gagal tersambung", t.message ?: "error")
+            Log.e(TAG, "set proxy fail: ${t.message}")
+            startForegroundNotif("Gagal", t.message ?: "error")
         }
     }
 
-    private fun stopWorker() {
-        alive.set(false)
-        try { tunnel?.stop() } catch (_: Throwable) {}
-        tunnel = null
-        worker?.interrupt(); worker = null
+    private fun stopProxy() {
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            cm.setGlobalProxy(null)
+            Log.i(TAG, "proxy cleared")
+        } catch (_: Throwable) {}
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     private fun startForegroundNotif(title: String, sub: String) {
@@ -83,7 +79,7 @@ class ZyxVpnService : VpnService() {
             val nm = getSystemService(NotificationManager::class.java)
             if (nm.getNotificationChannel(CHANNEL_ID) == null) {
                 nm.createNotificationChannel(
-                    NotificationChannel(CHANNEL_ID, "ZYX VPN", NotificationManager.IMPORTANCE_LOW)
+                    NotificationChannel(CHANNEL_ID, "ZYX PROXY", NotificationManager.IMPORTANCE_LOW)
                 )
             }
         }
@@ -101,18 +97,5 @@ class ZyxVpnService : VpnService() {
         startForeground(NOTIF_ID, notif)
     }
 
-    private fun stopVpn() {
-        stopWorker()
-        try { tun?.close() } catch (_: Throwable) {}
-        tun = null
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
-    }
-
-    override fun onRevoke() {
-        stopVpn()
-        super.onRevoke()
-    }
-
-    override fun onDestroy() { stopVpn(); super.onDestroy() }
+    override fun onDestroy() { stopProxy(); super.onDestroy() }
 }
