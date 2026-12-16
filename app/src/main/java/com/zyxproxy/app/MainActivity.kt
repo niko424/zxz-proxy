@@ -3,12 +3,18 @@ package com.zyxproxy.app
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.VpnService
+import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
 import android.webkit.JavascriptInterface
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 
@@ -36,12 +42,30 @@ class MainActivity : AppCompatActivity() {
         web = WebView(this)
         setContentView(web)
 
-        web.settings.javaScriptEnabled = true
-        web.settings.domStorageEnabled = true
-        web.settings.mediaPlaybackRequiresUserGesture = false
-        web.settings.allowFileAccess = true
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            allowFileAccess = true
+            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            userAgentString = "$userAgentString ZyxProxyApp/1.0"
+        }
         web.webChromeClient = WebChromeClient()
-        web.webViewClient = WebViewClient()
+        web.webViewClient = object : WebViewClient() {
+            override fun onReceivedError(
+                view: WebView?, request: WebResourceRequest?, error: WebResourceError?
+            ) {
+                super.onReceivedError(view, request, error)
+                Toast.makeText(
+                    this@MainActivity,
+                    "ERR ${error?.errorCode}: ${error?.description}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
+                handler?.proceed()
+            }
+        }
         web.addJavascriptInterface(Bridge(), "Android")
 
         if (Build.VERSION.SDK_INT >= 33) {
