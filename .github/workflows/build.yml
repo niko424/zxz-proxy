@@ -22,41 +22,19 @@ jobs:
 
       - name: Fetch tun2socks arm64
         run: |
-          mkdir -p app/src/main/assets
-          curl -sL https://api.github.com/repos/xjasonlyu/tun2socks/releases/latest -o /tmp/rel.json
-          cat /tmp/rel.json | grep browser_download_url | cut -d '"' -f 4 > /tmp/urls.txt
-          echo "=== assets ==="
-          cat /tmp/urls.txt
-          URL=$(grep -iE 'android.*(arm64|aarch64).*\.zip|(arm64|aarch64).*android.*\.zip' /tmp/urls.txt | head -1)
-          echo "URL=$URL"
-          if [ -z "$URL" ]; then
-            echo "no android-arm64 zip found, fallback to any arm64"
-            URL=$(grep -iE 'arm64|aarch64' /tmp/urls.txt | head -1)
-            echo "fallback URL=$URL"
-          fi
-          test -n "$URL"
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          URL="https://github.com/xjasonlyu/tun2socks/releases/download/v2.7.0/tun2socks-linux-arm64.zip"
           curl -L -o /tmp/t2s.zip "$URL"
           unzip -o /tmp/t2s.zip -d /tmp/t2s
-          find /tmp/t2s -type f
-          BIN=$(find /tmp/t2s -type f -name 'tun2socks*' ! -name '*.zip' ! -name '*.txt' ! -name '*.sha*' | head -1)
-          echo "BIN=$BIN"
-          test -n "$BIN"
-          file "$BIN" || true
-          head -c 16 "$BIN" | xxd
-          mkdir -p app/src/main/jniLibs/arm64-v8a
+          BIN=/tmp/t2s/tun2socks-linux-arm64
+          ls -la "$BIN"
+          file "$BIN"
+          HEAD=$(xxd -p -l 4 "$BIN")
+          echo "ELF_HEAD=$HEAD"
+          test "$HEAD" = "7f454c46"
           cp "$BIN" app/src/main/jniLibs/arm64-v8a/libtun2socks.so
           chmod +x app/src/main/jniLibs/arm64-v8a/libtun2socks.so
           ls -la app/src/main/jniLibs/arm64-v8a/libtun2socks.so
-          # validate ELF magic — harus 7f 45 4c 46
-          HEAD=$(xxd -p -l 4 app/src/main/jniLibs/arm64-v8a/libtun2socks.so)
-          echo "ELF_HEAD=$HEAD"
-          if [ "$HEAD" != "7f454c46" ]; then
-            echo "ERROR: not an ELF binary (got $HEAD). Contents:"
-            head -c 200 app/src/main/jniLibs/arm64-v8a/libtun2socks.so
-            echo
-            exit 1
-          fi
-          rm -f app/src/main/assets/tun2socks || true
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
