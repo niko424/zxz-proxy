@@ -1,5 +1,6 @@
 package com.zyxproxy.app
 
+import android.os.ParcelFileDescriptor
 import android.util.Log
 import java.io.*
 import java.net.InetSocketAddress
@@ -18,8 +19,9 @@ class ProxyTunnel(
     private val proto: String
 ) {
     private val TAG = "ProxyTunnel"
-    private val input = FileInputStream(tunFd)
-    private val output = FileOutputStream(tunFd)
+    private val pfd = ParcelFileDescriptor.fromFd(tunFd)
+    private val input = FileInputStream(pfd.fileDescriptor)
+    private val output = FileOutputStream(pfd.fileDescriptor)
     private val outLock = Any()
 
     @Volatile private var running = true
