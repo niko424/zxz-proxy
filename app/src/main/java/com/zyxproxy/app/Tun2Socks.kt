@@ -1,17 +1,15 @@
 package com.zyxproxy.app
 
 import android.content.Context
+import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
 
-/**
- * Wrapper tun2socks (xjasonlyu/tun2socks) prebuilt arm64.
- * Binary di-extract dari assets ke filesDir, lalu di-exec dengan tun fd.
- */
 object Tun2Socks {
-
+    private const val TAG = "Tun2Socks"
     private var proc: Process? = null
+    private var logThread: Thread? = null
     private var binPath: String? = null
 
     fun ensureBinary(ctx: Context): String {
@@ -24,6 +22,7 @@ object Tun2Socks {
             out.setExecutable(true, false)
         }
         binPath = out.absolutePath
+        Log.i(TAG, "bin=${out.absolutePath} size=${out.length()}")
         return out.absolutePath
     }
 
@@ -48,27 +47,42 @@ object Tun2Socks {
                 "-proxy", proxy,
                 "-loglevel", "info"
             )
+            Log.i(TAG, "cmd=${cmd.joinToString(" ")}")
             val pb = ProcessBuilder(cmd)
             pb.redirectErrorStream(true)
             proc = pb.start()
-            // tunggu sebentar, kalau langsung exit → gagal
-            val exited = proc!!.waitFor(800, TimeUnit.MILLISECONDS)
+
+            logThread = Thread {
+                try {
+                    proc?.inputStream?.bufferedReader()?.useLines { lines ->
+                        lines.forEach { Log.i(TAG, it) }
+                    }
+                } catch (_: Throwable) {}
+            }.also { it.start() }
+
+            val exited = proc!!.waitFor(1200, TimeUnit.MILLISECONDS)
             if (exited) {
-                val err = proc!!.inputStream.bufferedReader().readText()
-                android.util.Log.e("Tun2Socks", "exited early: $err")
+                val code = proc!!.exitValue()
+                Log.e(TAG, "exited early code=$code")
                 false
             } else {
-                android.util.Log.i("Tun2Socks", "running: $proxy")
+                Log.i(TAG, "running ok")
                 true
             }
         } catch (t: Throwable) {
-            android.util.Log.e("Tun2Socks", "start fail: ${t.message}")
+            Log.e(TAG, "start fail: ${t.message}")
             false
         }
     }
 
     fun stop() {
-        try { proc?.destroy() } catch (_: Throwable) {}
+        try {
+            proc?.destroy()
+            if (!proc!!.waitFor(500, TimeUnit.MILLISECONDS)) {
+                proc!!.destroyForcibly()
+            }
+        } catch (_: Throwable) {}
         proc = null
+        logThread?.interrupt(); logThread = null
     }
 }

@@ -45,12 +45,10 @@ class ZyxVpnService : VpnService() {
                 .addDnsServer("8.8.8.8")
                 .setBlocking(true)
             val fd = b.establish() ?: throw IllegalStateException("establish() null")
-
-            // detach supaya Java gak nutup fd saat tun dipegang tun2socks
-            val rawFd = fd.detachFd()
             tun = fd
 
-            val ok = Tun2Socks.start(applicationContext, rawFd, host, port, user, pass, proto)
+            // pake fd.fd (bukan detach) — biar PFD tetap valid buat close()
+            val ok = Tun2Socks.start(applicationContext, fd.fd, host, port, user, pass, proto)
             if (ok) {
                 startForegroundNotif("Tersambung", "$host:$port")
             } else {
