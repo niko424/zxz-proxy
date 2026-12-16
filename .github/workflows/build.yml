@@ -30,6 +30,7 @@ jobs:
           cd app/src/main/cpp
           ls -la
           git clone --recursive https://github.com/heiher/hev-socks5-tunnel.git hev-socks5-tunnel
+          cp hev_jni.c hev-socks5-tunnel/hev_jni.c
           ls -la hev-socks5-tunnel | head -30
           ls -la hev-socks5-tunnel/src | head -30
           $NDK_HOME/ndk-build \
