@@ -51,7 +51,8 @@ class ZyxVpnService : VpnService() {
                     .setMtu(1400)
                     .addAddress("10.8.0.1", 32)
                     .addRoute("0.0.0.0", 0)
-                    .addDnsServer("10.8.0.2")
+                    .addDnsServer("1.1.1.1")
+                    .addDnsServer("8.8.8.8")
                     .setBlocking(true)
                 tun = b.establish() ?: throw IllegalStateException("establish() null")
             }
