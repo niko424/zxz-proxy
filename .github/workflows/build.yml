@@ -20,35 +20,23 @@ jobs:
 
       - uses: android-actions/setup-android@v4
 
-      - name: Setup NDK
+      - name: Fetch tun2socks arm64
         run: |
-          echo "y" | sdkmanager "ndk;26.1.10909125"
-          echo "NDK_HOME=$ANDROID_HOME/ndk/26.1.10909125" >> $GITHUB_ENV
-
-      - name: Build hev-socks5-tunnel
-        run: |
-          git clone --depth 1 https://github.com/heiher/hev-socks5-tunnel.git /tmp/hev
-          cd /tmp/hev
-          git submodule update --init --recursive --depth 1
-          export ANDROID_NDK_HOME=$NDK_HOME
-          NDK=$NDK_HOME/build/cmake/android.toolchain.cmake
-          cmake -B build-arm64 -DCMAKE_TOOLCHAIN_FILE=$NDK \
-            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
-            -DBUILD_SHARED_LIBS=ON -DCMAKE_BUILD_TYPE=Release
-          cmake --build build-arm64 -j
-          mkdir -p $GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a
-          cp build-arm64/libhev-socks5-tunnel.so $GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/
-
-      - name: Build JNI wrapper
-        run: |
-          cd $GITHUB_WORKSPACE/app/src/main/cpp
-          $NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang \
-            -shared -fPIC -O2 hev_jni.c \
-            -I/tmp/hev/src \
-            -L$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a \
-            -lhev-socks5-tunnel \
-            -Wl,-soname,libhev-socks5-tunnel-jni.so \
-            -o $GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libhev-socks5-tunnel-jni.so
+          mkdir -p app/src/main/assets
+          URL=$(curl -s https://api.github.com/repos/xjasonlyu/tun2socks/releases/latest \
+                | grep browser_download_url \
+                | grep -i "android-arm64" \
+                | head -1 \
+                | cut -d '"' -f 4)
+          echo "downloading: $URL"
+          curl -L -o /tmp/t2s.zip "$URL"
+          unzip -o /tmp/t2s.zip -d /tmp/t2s
+          find /tmp/t2s -type f | head
+          BIN=$(find /tmp/t2s -type f -name 'tun2socks*' | grep -v '\.' | head -1)
+          echo "binary: $BIN"
+          cp "$BIN" app/src/main/assets/tun2socks
+          chmod +x app/src/main/assets/tun2socks
+          ls -la app/src/main/assets/tun2socks
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3

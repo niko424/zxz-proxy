@@ -11,12 +11,9 @@ android {
         applicationId = "com.zyxproxy.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.1.0"
+        versionCode = 2
+        versionName = "1.2.0"
         multiDexEnabled = true
-        ndk {
-            abiFilters += "arm64-v8a"
-        }
         buildConfigField("String", "DASHBOARD_URL", "\"https://nikozyxofficial.my.id/dashboard.php\"")
     }
     buildFeatures { buildConfig = true }
@@ -25,10 +22,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    packaging {
-        resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
-        jniLibs.useLegacyPackaging = true
-    }
+    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
 }
 
 dependencies {

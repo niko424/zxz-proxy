@@ -6,10 +6,6 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.core.app.NotificationCompat
-import java.io.FileInputStream
-import java.net.InetSocketAddress
-import java.net.Proxy
-import java.net.Socket
 
 class ZyxVpnService : VpnService() {
 
@@ -21,7 +17,6 @@ class ZyxVpnService : VpnService() {
     }
 
     private var tun: ParcelFileDescriptor? = null
-    private var worker: Thread? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -49,35 +44,22 @@ class ZyxVpnService : VpnService() {
                 .addDnsServer("1.1.1.1")
                 .addDnsServer("8.8.8.8")
                 .setBlocking(true)
-            tun = b.establish() ?: throw IllegalStateException("establish() null")
+            val fd = b.establish() ?: throw IllegalStateException("establish() null")
 
-            if (HevBridge.isAvailable()) {
-                Thread {
-                    HevBridge.start(tun!!.fd, host, port, user, pass, proto)
-                }.start()
+            // detach supaya Java gak nutup fd saat tun dipegang tun2socks
+            val rawFd = fd.detachFd()
+            tun = fd
+
+            val ok = Tun2Socks.start(applicationContext, rawFd, host, port, user, pass, proto)
+            if (ok) {
                 startForegroundNotif("Tersambung", "$host:$port")
-                return
+            } else {
+                startForegroundNotif("Gagal tersambung", "tun2socks error")
+                stopVpn()
             }
-
-            worker = Thread { runFallback(tun!!, host, port, user, pass, proto) }.also { it.start() }
-            startForegroundNotif("Tersambung", "$host:$port")
         } catch (t: Throwable) {
             startForegroundNotif("Gagal tersambung", t.message ?: "error")
             stopVpn()
-        }
-    }
-
-    private fun runFallback(fd: ParcelFileDescriptor, host: String, port: Int, user: String, pass: String, proto: String) {
-        val input = FileInputStream(fd.fileDescriptor)
-        val buf = ByteArray(32767)
-        while (true) {
-            val n = try { input.read(buf) } catch (_: Throwable) { break }
-            if (n <= 0) break
-            try {
-                val p = if (proto == "socks5") Proxy(Proxy.Type.SOCKS, InetSocketAddress(host, port))
-                        else Proxy(Proxy.Type.HTTP, InetSocketAddress(host, port))
-                Socket(p).use { s -> s.connect(InetSocketAddress(host, port), 5000) }
-            } catch (_: Throwable) { }
         }
     }
 
@@ -105,10 +87,9 @@ class ZyxVpnService : VpnService() {
     }
 
     private fun stopVpn() {
-        Thread { try { HevBridge.stop() } catch (_: Throwable) {} }.start()
+        Tun2Socks.stop()
         try { tun?.close() } catch (_: Throwable) {}
         tun = null
-        worker?.interrupt(); worker = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
