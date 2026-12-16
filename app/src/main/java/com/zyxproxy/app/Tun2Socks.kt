@@ -1,6 +1,7 @@
 package com.zyxproxy.app
 
 import android.content.Context
+import android.os.Environment
 import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
@@ -14,8 +15,8 @@ object Tun2Socks {
     private var logFile: File? = null
 
     fun initLog(ctx: Context) {
-        logFile = File(ctx.filesDir, "t2s.log")
-        logFile?.writeText("=== init ${System.currentTimeMillis()} ===\n")
+        logFile = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "t2s.log")
+        try { logFile?.writeText("=== ${System.currentTimeMillis()} ===\n") } catch (_: Throwable) {}
     }
 
     private fun wlog(msg: String) {
@@ -26,12 +27,10 @@ object Tun2Socks {
     fun ensureBinary(ctx: Context): String {
         binPath?.let { if (File(it).exists()) return it }
         val out = File(ctx.filesDir, "tun2socks")
-        if (!out.exists() || out.length() < 1024) {
-            ctx.assets.open("tun2socks").use { inp ->
-                FileOutputStream(out).use { o -> inp.copyTo(o) }
-            }
-            out.setExecutable(true, false)
+        ctx.assets.open("tun2socks").use { inp ->
+            FileOutputStream(out).use { o -> inp.copyTo(o) }
         }
+        out.setExecutable(true, false)
         binPath = out.absolutePath
         wlog("bin=${out.absolutePath} size=${out.length()}")
         return out.absolutePath
@@ -58,12 +57,7 @@ object Tun2Socks {
             val scheme = if (proto == "socks5") "socks5" else "http"
             val auth = if (user.isNotEmpty()) "$user:$pass@" else ""
             val proxy = "$scheme://$auth$host:$port"
-            val cmd = listOf(
-                bin,
-                "-device", "fd://$tunFd",
-                "-proxy", proxy,
-                "-loglevel", "info"
-            )
+            val cmd = listOf(bin, "-device", "fd://$tunFd", "-proxy", proxy, "-loglevel", "info")
             wlog("cmd=${cmd.joinToString(" ")}")
             val pb = ProcessBuilder(cmd)
             pb.redirectErrorStream(true)
@@ -72,12 +66,12 @@ object Tun2Socks {
             logThread = Thread {
                 try {
                     proc?.inputStream?.bufferedReader()?.useLines { lines ->
-                        lines.forEach { wlog(it) }
+                        lines.forEach { wlog("OUT: $it") }
                     }
-                } catch (_: Throwable) {}
+                } catch (t: Throwable) { wlog("logThread err: ${t.message}") }
             }.also { it.start() }
 
-            val exited = proc!!.waitFor(1200, TimeUnit.MILLISECONDS)
+            val exited = proc!!.waitFor(1500, TimeUnit.MILLISECONDS)
             if (exited) {
                 wlog("exited early code=${proc!!.exitValue()}")
                 false
@@ -86,7 +80,7 @@ object Tun2Socks {
                 true
             }
         } catch (t: Throwable) {
-            wlog("start fail: ${t.message}")
+            wlog("start fail: ${t.javaClass.simpleName}: ${t.message}")
             false
         }
     }
@@ -94,9 +88,7 @@ object Tun2Socks {
     fun stop() {
         try {
             proc?.destroy()
-            if (!proc!!.waitFor(500, TimeUnit.MILLISECONDS)) {
-                proc!!.destroyForcibly()
-            }
+            if (!proc!!.waitFor(500, TimeUnit.MILLISECONDS)) proc!!.destroyForcibly()
         } catch (_: Throwable) {}
         proc = null
         logThread?.interrupt(); logThread = null
