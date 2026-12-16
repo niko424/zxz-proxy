@@ -22,18 +22,26 @@ jobs:
 
       - name: Fetch tun2socks arm64
         run: |
+          set -e
           mkdir -p app/src/main/assets
-          URL=$(curl -s https://api.github.com/repos/xjasonlyu/tun2socks/releases/latest \
-                | grep browser_download_url \
-                | grep -i "android-arm64" \
-                | head -1 \
-                | cut -d '"' -f 4)
-          echo "downloading: $URL"
+          curl -sL https://api.github.com/repos/xjasonlyu/tun2socks/releases/latest -o /tmp/rel.json
+          URL=$(python3 - <<'PY'
+import json
+d=json.load(open('/tmp/rel.json'))
+for a in d.get('assets',[]):
+    n=a['name'].lower()
+    if 'android' in n and ('arm64' in n or 'aarch64' in n) and n.endswith('.zip'):
+        print(a['browser_download_url']); break
+PY
+)
+          echo "URL=$URL"
+          test -n "$URL"
           curl -L -o /tmp/t2s.zip "$URL"
           unzip -o /tmp/t2s.zip -d /tmp/t2s
-          find /tmp/t2s -type f | head
-          BIN=$(find /tmp/t2s -type f -name 'tun2socks*' | grep -v '\.' | head -1)
-          echo "binary: $BIN"
+          find /tmp/t2s -type f
+          BIN=$(find /tmp/t2s -type f -name 'tun2socks*' | head -1)
+          echo "BIN=$BIN"
+          test -n "$BIN"
           cp "$BIN" app/src/main/assets/tun2socks
           chmod +x app/src/main/assets/tun2socks
           ls -la app/src/main/assets/tun2socks
