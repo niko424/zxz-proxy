@@ -38,13 +38,24 @@ jobs:
           curl -L -o /tmp/t2s.zip "$URL"
           unzip -o /tmp/t2s.zip -d /tmp/t2s
           find /tmp/t2s -type f
-          BIN=$(find /tmp/t2s -type f -name 'tun2socks*' | head -1)
+          BIN=$(find /tmp/t2s -type f -name 'tun2socks*' ! -name '*.zip' ! -name '*.txt' ! -name '*.sha*' | head -1)
           echo "BIN=$BIN"
           test -n "$BIN"
+          file "$BIN" || true
+          head -c 16 "$BIN" | xxd
           mkdir -p app/src/main/jniLibs/arm64-v8a
           cp "$BIN" app/src/main/jniLibs/arm64-v8a/libtun2socks.so
           chmod +x app/src/main/jniLibs/arm64-v8a/libtun2socks.so
           ls -la app/src/main/jniLibs/arm64-v8a/libtun2socks.so
+          # validate ELF magic — harus 7f 45 4c 46
+          HEAD=$(xxd -p -l 4 app/src/main/jniLibs/arm64-v8a/libtun2socks.so)
+          echo "ELF_HEAD=$HEAD"
+          if [ "$HEAD" != "7f454c46" ]; then
+            echo "ERROR: not an ELF binary (got $HEAD). Contents:"
+            head -c 200 app/src/main/jniLibs/arm64-v8a/libtun2socks.so
+            echo
+            exit 1
+          fi
           rm -f app/src/main/assets/tun2socks || true
 
       - name: Setup Gradle
