@@ -22,19 +22,18 @@ jobs:
 
       - name: Fetch tun2socks arm64
         run: |
-          set -e
           mkdir -p app/src/main/assets
           curl -sL https://api.github.com/repos/xjasonlyu/tun2socks/releases/latest -o /tmp/rel.json
-          URL=$(python3 - <<'PY'
-import json
-d=json.load(open('/tmp/rel.json'))
-for a in d.get('assets',[]):
-    n=a['name'].lower()
-    if 'android' in n and ('arm64' in n or 'aarch64' in n) and n.endswith('.zip'):
-        print(a['browser_download_url']); break
-PY
-)
+          cat /tmp/rel.json | grep browser_download_url | cut -d '"' -f 4 > /tmp/urls.txt
+          echo "=== assets ==="
+          cat /tmp/urls.txt
+          URL=$(grep -iE 'android.*(arm64|aarch64).*\.zip|(arm64|aarch64).*android.*\.zip' /tmp/urls.txt | head -1)
           echo "URL=$URL"
+          if [ -z "$URL" ]; then
+            echo "no android-arm64 zip found, fallback to any arm64"
+            URL=$(grep -iE 'arm64|aarch64' /tmp/urls.txt | head -1)
+            echo "fallback URL=$URL"
+          fi
           test -n "$URL"
           curl -L -o /tmp/t2s.zip "$URL"
           unzip -o /tmp/t2s.zip -d /tmp/t2s
