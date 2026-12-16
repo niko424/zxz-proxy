@@ -41,9 +41,11 @@ jobs:
           BIN=$(find /tmp/t2s -type f -name 'tun2socks*' | head -1)
           echo "BIN=$BIN"
           test -n "$BIN"
-          cp "$BIN" app/src/main/assets/tun2socks
-          chmod +x app/src/main/assets/tun2socks
-          ls -la app/src/main/assets/tun2socks
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          cp "$BIN" app/src/main/jniLibs/arm64-v8a/libtun2socks.so
+          chmod +x app/src/main/jniLibs/arm64-v8a/libtun2socks.so
+          ls -la app/src/main/jniLibs/arm64-v8a/libtun2socks.so
+          rm -f app/src/main/assets/tun2socks || true
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3

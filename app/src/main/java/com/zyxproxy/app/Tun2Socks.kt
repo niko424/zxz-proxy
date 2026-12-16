@@ -15,7 +15,9 @@ object Tun2Socks {
     private var logFile: File? = null
 
     fun initLog(ctx: Context) {
-        logFile = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "t2s.log")
+        val dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+            ?: File(ctx.filesDir, "logs").also { it.mkdirs() }
+        logFile = File(dir, "t2s.log")
         try { logFile?.writeText("=== ${System.currentTimeMillis()} ===\n") } catch (_: Throwable) {}
     }
 
@@ -26,14 +28,26 @@ object Tun2Socks {
 
     fun ensureBinary(ctx: Context): String {
         binPath?.let { if (File(it).exists()) return it }
-        val out = File(ctx.filesDir, "tun2socks")
-        ctx.assets.open("tun2socks").use { inp ->
-            FileOutputStream(out).use { o -> inp.copyTo(o) }
+
+        // Android 15: exec dari filesDir diblok (W^X). coba nativeLibraryDir dulu.
+        val native = File(ctx.applicationInfo.nativeLibraryDir, "libtun2socks.so")
+        if (native.exists() && native.canExecute()) {
+            binPath = native.absolutePath
+            wlog("using nativeLib: ${native.absolutePath} size=${native.length()}")
+            return binPath!!
         }
-        out.setExecutable(true, false)
+
+        // fallback: extract ke cacheDir (debug apk boleh exec dari sini)
+        val out = File(ctx.codeCacheDir, "tun2socks")
+        if (!out.exists() || out.length() < 1024) {
+            ctx.assets.open("tun2socks").use { inp ->
+                FileOutputStream(out).use { o -> inp.copyTo(o) }
+            }
+            out.setExecutable(true, false)
+        }
         binPath = out.absolutePath
-        wlog("bin=${out.absolutePath} size=${out.length()}")
-        return out.absolutePath
+        wlog("using codeCacheDir: ${out.absolutePath} size=${out.length()} exec=${out.canExecute()}")
+        return binPath!!
     }
 
     fun isRunning(): Boolean {
