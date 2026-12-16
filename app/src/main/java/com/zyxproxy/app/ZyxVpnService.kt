@@ -18,9 +18,9 @@ class ZyxVpnService : VpnService() {
     }
 
     private var tun: ParcelFileDescriptor? = null
-    private val watchdogRun = AtomicBoolean(false)
-    private var watchdog: Thread? = null
-    private var lastProxy: String = ""
+    private var tunnel: ProxyTunnel? = null
+    private var worker: Thread? = null
+    private val alive = AtomicBoolean(false)
 
     data class Cfg(val user: String, val pass: String, val host: String, val port: Int, val proto: String)
 
@@ -44,50 +44,37 @@ class ZyxVpnService : VpnService() {
 
     private fun bringUp(cfg: Cfg) {
         try {
-            if (!Tun2SocksNative.isAvailable()) {
-                startForegroundNotif("Gagal", "native lib tidak ada")
-                return
-            }
+            stopWorker()
             if (tun == null) {
                 val b = Builder()
                     .setSession("ZYX PROXY APPS")
-                    .setMtu(1500)
+                    .setMtu(1400)
                     .addAddress("10.8.0.1", 32)
                     .addRoute("0.0.0.0", 0)
-                    .addDnsServer("1.1.1.1")
-                    .addDnsServer("8.8.8.8")
+                    .addDnsServer("10.8.0.2")
                     .setBlocking(true)
                 tun = b.establish() ?: throw IllegalStateException("establish() null")
             }
-            val fd = tun!!
-            val scheme = if (cfg.proto == "socks5") "socks5" else "http"
-            val auth = if (cfg.user.isNotEmpty()) "${cfg.user}:${cfg.pass}@" else ""
-            lastProxy = "$scheme://$auth${cfg.host}:${cfg.port}"
-
-            // run di thread — tun2socks_main blocking
-            val rc = Tun2SocksNative.run(fd.fd, lastProxy)
-            if (rc == 0) {
-                startForegroundNotif("Tersambung", "${cfg.host}:${cfg.port}")
-                startWatchdog(cfg)
-            } else {
-                startForegroundNotif("Gagal tersambung", "rc=$rc")
-            }
+            alive.set(true)
+            val t = ProxyTunnel(tun!!.fd, cfg.host, cfg.port, cfg.user, cfg.pass, cfg.proto)
+            tunnel = t
+            startForegroundNotif("Tersambung", "${cfg.host}:${cfg.port}")
+            worker = Thread {
+                try { t.start() } catch (e: Throwable) {
+                    android.util.Log.e("ZyxVpn", "tunnel err: ${e.message}")
+                }
+                alive.set(false)
+            }.also { it.start() }
         } catch (t: Throwable) {
             startForegroundNotif("Gagal tersambung", t.message ?: "error")
         }
     }
 
-    private fun startWatchdog(cfg: Cfg) {
-        if (!watchdogRun.compareAndSet(false, true)) return
-        watchdog = Thread {
-            while (watchdogRun.get()) {
-                try { Thread.sleep(5000) } catch (_: InterruptedException) { break }
-                // kalau tun masih ada dan native dah exit, restart
-                if (tun != null && watchdogRun.get()) {
-                    // simple: tetap anggap hidup; tun2socks sendiri yang exit kalau fd close
-                }
-            }
-        }.also { it.start() }
+    private fun stopWorker() {
+        alive.set(false)
+        try { tunnel?.stop() } catch (_: Throwable) {}
+        tunnel = null
+        worker?.interrupt(); worker = null
     }
 
     private fun startForegroundNotif(title: String, sub: String) {
@@ -114,9 +101,7 @@ class ZyxVpnService : VpnService() {
     }
 
     private fun stopVpn() {
-        watchdogRun.set(false)
-        watchdog?.interrupt(); watchdog = null
-        try { Tun2SocksNative.stop() } catch (_: Throwable) {}
+        stopWorker()
         try { tun?.close() } catch (_: Throwable) {}
         tun = null
         stopForeground(STOP_FOREGROUND_REMOVE)
