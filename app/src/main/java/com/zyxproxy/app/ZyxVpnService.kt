@@ -101,7 +101,7 @@ tunnel:
 socks5:
   port: $port
   address: $host
-  udp: 'udp'
+  udp: 'tcp'
   username: '$user'
   password: '$pass'
 misc:
