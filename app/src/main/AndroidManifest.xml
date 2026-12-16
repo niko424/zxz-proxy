@@ -29,6 +29,14 @@
         <service
             android:name=".ZyxVpnService"
             android:exported="false"
-            android:foregroundServiceType="dataSync"/>
+            android:permission="android.permission.BIND_VPN_SERVICE"
+            android:foregroundServiceType="specialUse">
+            <intent-filter>
+                <action android:name="android.net.VpnService"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="vpn_proxy_tunnel"/>
+        </service>
     </application>
 </manifest>
