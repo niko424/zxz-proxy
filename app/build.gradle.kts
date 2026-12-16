@@ -11,8 +11,8 @@ android {
         applicationId = "com.zyxproxy.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 8
-        versionName = "1.8.0"
+        versionCode = 9
+        versionName = "1.9.0"
         multiDexEnabled = true
         buildConfigField("String", "DASHBOARD_URL", "\"https://nikozyxofficial.my.id/dashboard.php\"")
     }
