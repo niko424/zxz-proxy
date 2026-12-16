@@ -93,8 +93,9 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun stopVpn() {
             runOnUiThread {
-                startService(Intent(this@MainActivity, ZyxVpnService::class.java)
-                    .setAction(ZyxVpnService.ACTION_STOP))
+                val i = Intent(this@MainActivity, ZyxVpnService::class.java)
+                    .setAction(ZyxVpnService.ACTION_STOP)
+                startService(i)
             }
         }
     }

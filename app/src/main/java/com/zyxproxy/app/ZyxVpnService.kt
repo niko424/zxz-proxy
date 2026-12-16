@@ -6,6 +6,7 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.core.app.NotificationCompat
+import java.util.concurrent.atomic.AtomicBoolean
 
 class ZyxVpnService : VpnService() {
 
@@ -17,48 +18,72 @@ class ZyxVpnService : VpnService() {
     }
 
     private var tun: ParcelFileDescriptor? = null
+    private var lastCfg: Cfg? = null
+    private val watchdogRun = AtomicBoolean(false)
+    private var watchdog: Thread? = null
+
+    data class Cfg(val user: String, val pass: String, val host: String, val port: Int, val proto: String)
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> { stopVpn(); return START_NOT_STICKY }
             ACTION_START -> {
-                val user  = intent.getStringExtra("user") ?: ""
-                val pass  = intent.getStringExtra("pass") ?: ""
-                val host  = intent.getStringExtra("host") ?: ""
-                val port  = intent.getIntExtra("port", 823)
-                val proto = intent.getStringExtra("proto") ?: "http"
-                startForegroundNotif("Menyambungkan…", "$host:$port")
-                Thread { bringUp(user, pass, host, port, proto) }.start()
+                val cfg = Cfg(
+                    user  = intent.getStringExtra("user") ?: "",
+                    pass  = intent.getStringExtra("pass") ?: "",
+                    host  = intent.getStringExtra("host") ?: "",
+                    port  = intent.getIntExtra("port", 823),
+                    proto = intent.getStringExtra("proto") ?: "http"
+                )
+                lastCfg = cfg
+                startForegroundNotif("Menyambungkan…", "${cfg.host}:${cfg.port}")
+                Thread { bringUp(cfg) }.start()
             }
         }
         return START_STICKY
     }
 
-    private fun bringUp(user: String, pass: String, host: String, port: Int, proto: String) {
+    private fun bringUp(cfg: Cfg) {
         try {
-            val b = Builder()
-                .setSession("ZYX PROXY APPS")
-                .setMtu(1500)
-                .addAddress("10.8.0.1", 32)
-                .addRoute("0.0.0.0", 0)
-                .addDnsServer("1.1.1.1")
-                .addDnsServer("8.8.8.8")
-                .setBlocking(true)
-            val fd = b.establish() ?: throw IllegalStateException("establish() null")
-            tun = fd
-
-            // pake fd.fd (bukan detach) — biar PFD tetap valid buat close()
-            val ok = Tun2Socks.start(applicationContext, fd.fd, host, port, user, pass, proto)
+            if (tun == null) {
+                val b = Builder()
+                    .setSession("ZYX PROXY APPS")
+                    .setMtu(1500)
+                    .addAddress("10.8.0.1", 32)
+                    .addRoute("0.0.0.0", 0)
+                    .addDnsServer("1.1.1.1")
+                    .addDnsServer("8.8.8.8")
+                    .setBlocking(true)
+                tun = b.establish() ?: throw IllegalStateException("establish() null")
+            }
+            val fd = tun!!
+            val ok = Tun2Socks.start(applicationContext, fd.fd, cfg.host, cfg.port, cfg.user, cfg.pass, cfg.proto)
             if (ok) {
-                startForegroundNotif("Tersambung", "$host:$port")
+                startForegroundNotif("Tersambung", "${cfg.host}:${cfg.port}")
+                startWatchdog()
             } else {
-                startForegroundNotif("Gagal tersambung", "tun2socks error")
-                stopVpn()
+                startForegroundNotif("Gagal tersambung", "tun2socks error — cek t2s.log")
+                // jangan stop self, biar user bisa klik Hubungkan lagi
             }
         } catch (t: Throwable) {
             startForegroundNotif("Gagal tersambung", t.message ?: "error")
-            stopVpn()
         }
+    }
+
+    private fun startWatchdog() {
+        if (!watchdogRun.compareAndSet(false, true)) return
+        watchdog = Thread {
+            while (watchdogRun.get()) {
+                try { Thread.sleep(3000) } catch (_: InterruptedException) { break }
+                if (!Tun2Socks.isRunning() && watchdogRun.get()) {
+                    val c = lastCfg ?: break
+                    startForegroundNotif("Menyambungkan ulang…", "${c.host}:${c.port}")
+                    val fd = tun ?: continue
+                    val ok = Tun2Socks.start(applicationContext, fd.fd, c.host, c.port, c.user, c.pass, c.proto)
+                    if (ok) startForegroundNotif("Tersambung", "${c.host}:${c.port}")
+                }
+            }
+        }.also { it.start() }
     }
 
     private fun startForegroundNotif(title: String, sub: String) {
@@ -85,11 +110,19 @@ class ZyxVpnService : VpnService() {
     }
 
     private fun stopVpn() {
+        watchdogRun.set(false)
+        watchdog?.interrupt(); watchdog = null
         Tun2Socks.stop()
         try { tun?.close() } catch (_: Throwable) {}
         tun = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    /** dipanggil kalau VPN dimatikan dari OS / app lain */
+    override fun onRevoke() {
+        stopVpn()
+        super.onRevoke()
     }
 
     override fun onDestroy() { stopVpn(); super.onDestroy() }

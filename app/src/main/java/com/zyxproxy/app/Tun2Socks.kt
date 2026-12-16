@@ -11,6 +11,17 @@ object Tun2Socks {
     private var proc: Process? = null
     private var logThread: Thread? = null
     private var binPath: String? = null
+    private var logFile: File? = null
+
+    fun initLog(ctx: Context) {
+        logFile = File(ctx.filesDir, "t2s.log")
+        logFile?.writeText("=== init ${System.currentTimeMillis()} ===\n")
+    }
+
+    private fun wlog(msg: String) {
+        Log.i(TAG, msg)
+        try { logFile?.appendText(msg + "\n") } catch (_: Throwable) {}
+    }
 
     fun ensureBinary(ctx: Context): String {
         binPath?.let { if (File(it).exists()) return it }
@@ -22,8 +33,13 @@ object Tun2Socks {
             out.setExecutable(true, false)
         }
         binPath = out.absolutePath
-        Log.i(TAG, "bin=${out.absolutePath} size=${out.length()}")
+        wlog("bin=${out.absolutePath} size=${out.length()}")
         return out.absolutePath
+    }
+
+    fun isRunning(): Boolean {
+        val p = proc ?: return false
+        return try { p.exitValue(); false } catch (_: IllegalThreadStateException) { true }
     }
 
     fun start(
@@ -35,6 +51,7 @@ object Tun2Socks {
         pass: String,
         proto: String
     ): Boolean {
+        initLog(ctx)
         stop()
         return try {
             val bin = ensureBinary(ctx)
@@ -47,7 +64,7 @@ object Tun2Socks {
                 "-proxy", proxy,
                 "-loglevel", "info"
             )
-            Log.i(TAG, "cmd=${cmd.joinToString(" ")}")
+            wlog("cmd=${cmd.joinToString(" ")}")
             val pb = ProcessBuilder(cmd)
             pb.redirectErrorStream(true)
             proc = pb.start()
@@ -55,22 +72,21 @@ object Tun2Socks {
             logThread = Thread {
                 try {
                     proc?.inputStream?.bufferedReader()?.useLines { lines ->
-                        lines.forEach { Log.i(TAG, it) }
+                        lines.forEach { wlog(it) }
                     }
                 } catch (_: Throwable) {}
             }.also { it.start() }
 
             val exited = proc!!.waitFor(1200, TimeUnit.MILLISECONDS)
             if (exited) {
-                val code = proc!!.exitValue()
-                Log.e(TAG, "exited early code=$code")
+                wlog("exited early code=${proc!!.exitValue()}")
                 false
             } else {
-                Log.i(TAG, "running ok")
+                wlog("running ok")
                 true
             }
         } catch (t: Throwable) {
-            Log.e(TAG, "start fail: ${t.message}")
+            wlog("start fail: ${t.message}")
             false
         }
     }
