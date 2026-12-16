@@ -41,6 +41,10 @@ jobs:
           CLANG=$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang
           $CLANG -shared -fPIC -O2 \
             -Iapp/src/main/cpp/hev-src/src \
+            -Iapp/src/main/cpp/hev-src/src/misc \
+            -Iapp/src/main/cpp/hev-src/src/core/include \
+            -Iapp/src/main/cpp/hev-src/third-party/hev-task-system/include \
+            -Iapp/src/main/cpp/hev-src/third-party/lwip/src/include \
             app/src/main/cpp/hev_jni.c \
             -Lapp/src/main/jniLibs/arm64-v8a -lhev-socks5-tunnel \
             -llog -o app/src/main/jniLibs/arm64-v8a/libhev-jni.so
