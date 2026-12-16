@@ -50,14 +50,17 @@ class ZyxVpnService : VpnService() {
                 .addDnsServer("8.8.8.8")
                 .setBlocking(true)
             tun = b.establish() ?: throw IllegalStateException("establish() null")
-            startForegroundNotif("Tersambung", "$host:$port")
 
             if (HevBridge.isAvailable()) {
-                HevBridge.start(tun!!.fd, host, port, user, pass, proto)
+                Thread {
+                    HevBridge.start(tun!!.fd, host, port, user, pass, proto)
+                }.start()
+                startForegroundNotif("Tersambung", "$host:$port")
                 return
             }
 
             worker = Thread { runFallback(tun!!, host, port, user, pass, proto) }.also { it.start() }
+            startForegroundNotif("Tersambung", "$host:$port")
         } catch (t: Throwable) {
             startForegroundNotif("Gagal tersambung", t.message ?: "error")
             stopVpn()
@@ -102,7 +105,7 @@ class ZyxVpnService : VpnService() {
     }
 
     private fun stopVpn() {
-        try { HevBridge.stop() } catch (_: Throwable) {}
+        Thread { try { HevBridge.stop() } catch (_: Throwable) {} }.start()
         try { tun?.close() } catch (_: Throwable) {}
         tun = null
         worker?.interrupt(); worker = null
